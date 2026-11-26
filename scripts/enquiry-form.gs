@@ -71,8 +71,9 @@ function doPost(e) {
       lock.releaseLock();
     }
 
+    const link = hubLink_(d, email);
     notifyGi_(d, email);
-    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email);
+    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, link);
 
     return reply_({ ok: true });
   } catch (err) {
@@ -115,14 +116,55 @@ function notifyGi_(d, email) {
   });
 }
 
-function acknowledge_(d, email) {
+/**
+ * Delivery Hub (BT-17F): creates the prospect and returns their private page link. Optional: needs Script
+ * Properties HUB_INTAKE_URL (https://<hub>/api/prospect-intake) and HUB_INTAKE_SECRET. Any failure returns null,
+ * and the normal acknowledgement still goes out; GI then sends the link from the Hub.
+ */
+function hubLink_(d, email) {
+  const props = PropertiesService.getScriptProperties();
+  const url = props.getProperty('HUB_INTAKE_URL');
+  const secret = props.getProperty('HUB_INTAKE_SECRET');
+  if (!url || !secret) return null;
+  try {
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-intake-secret': secret },
+      payload: JSON.stringify({
+        first_name: clean_(d.first_name, 100),
+        last_name: clean_(d.last_name, 100),
+        email: email,
+        company: clean_(d.company, 160) || clean_(d.first_name, 100),
+        country: clean_(d.country, 80),
+      }),
+      muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() !== 200) {
+      console.error('Hub intake: ' + res.getResponseCode());
+      return null;
+    }
+    const out = JSON.parse(res.getContentText());
+    return out && typeof out.link === 'string' && /^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link) ? out.link : null;
+  } catch (err) {
+    console.error('Hub intake failed: ' + err);
+    return null;
+  }
+}
+
+function acknowledge_(d, email, link) {
   // Fixed wording on purpose: nothing the visitor typed is repeated except their first name,
   // so the form cannot be used to send someone else a message.
   const first = clean_(d.first_name, 40).replace(/[<>:/\\&"']/g, '') || 'there';
   const paragraphs = [
     'Hi ' + first + ',',
     'Thank you for reaching out to Grid Indigo. We have received your requirement and will review it shortly.',
-    'If there is a potential fit, we will contact you to talk through the scope, priorities and next steps.',
+    ...(link
+      ? [
+          'We have set up a private page for you. From there you can book a short discovery call and, if you like, build an indicative estimate first:\n' + link,
+          'The page is private to you. If it is not used within 14 days, the link lapses; just reply and we will send a new one.',
+        ]
+      : ['If there is a potential fit, we will contact you to talk through the scope, priorities and next steps.']),
     'Kind regards,\nGrid Indigo',
   ];
   sendMail_({
@@ -153,7 +195,7 @@ function emailHtml_(paragraphs) {
   const small = 'font-size:11px;line-height:1.5;color:#8a8aa6;margin:8px 0 0';
   return [
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1c1c30">',
-    paragraphs.map((p) => '<p style="margin:0 0 14px">' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''),
+    paragraphs.map((p) => '<p style="margin:0 0 14px">' + esc(p).replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>') + '</p>').join(''),
     '<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e2ee">',
     '<img src="cid:giLogo" alt="Grid Indigo" width="120" style="display:block;width:120px;height:auto;border:0;margin:0 0 8px">',
     '<p style="' + small + '">' + esc(FOOTER_LINE) + '</p>',
@@ -229,5 +271,8 @@ README – setup (about 15 minutes, signed in as gridindigosystems@gmail.com)
 5. Copy the Web app URL (ends in /exec) and send it to Claude. It goes into ENDPOINT on get-started.html.
 6. Optional, to send from enquiry@gridindigo.com: Resend > API Keys > Create (Sending access, domain gridindigo.com).
    Apps Script > Project Settings > Script Properties > Add: RESEND_API_KEY = the key. Never paste the key in this file.
+7. Optional, Delivery Hub private page link in the acknowledgement (BT-17F): Script Properties > Add
+   HUB_INTAKE_URL = https://<hub address>/api/prospect-intake and HUB_INTAKE_SECRET = the same value as
+   PROSPECT_INTAKE_SECRET in Netlify. Without them, nothing changes.
 If you change this script later: Deploy → Manage deployments → Edit → Version: New version (the URL stays the same).
 */
