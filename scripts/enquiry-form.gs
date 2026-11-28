@@ -73,7 +73,7 @@ function doPost(e) {
 
     const hub = hubLink_(d, email);
     notifyGi_(d, email, hub);
-    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null);
+    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null, hub ? hub.repeat : false);
 
     return reply_({ ok: true });
   } catch (err) {
@@ -106,6 +106,8 @@ function notifyGi_(d, email, hub) {
   const rows = FIELDS
     .filter(([k]) => k !== 'received' && k !== 'status' && clean_(d[k], 5000))
     .map(([k, label]) => [label, clean_(d[k], 5000)]);
+  if (hub && hub.repeat) rows.push(['Repeat enquiry', 'Same email as an open prospect: same page, their link was sent again. No new record.']);
+  if (hub && hub.personal) rows.push(['Personal email', 'Not a company email: verify the company on the call.']);
   if (hub && hub.link) rows.push(['Private page (prospect)', hub.link]);
   if (hub && hub.staff) rows.push(['Delivery Hub (GI)', hub.staff]);
   if (!hub || !hub.link) rows.push(['Private page', 'Not created automatically (country without a rate card, or the Hub was unreachable). Create it in the Hub if there is a fit.']);
@@ -158,14 +160,14 @@ function hubLink_(d, email) {
     }
     const out = JSON.parse(res.getContentText());
     if (!out || typeof out.link !== 'string' || !/^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link)) return null;
-    return { link: out.link, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
+    return { link: out.link, repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
   } catch (err) {
     console.error('Hub intake failed: ' + err);
     return null;
   }
 }
 
-function acknowledge_(d, email, link) {
+function acknowledge_(d, email, link, repeat) {
   // Fixed wording on purpose: nothing the visitor typed is repeated except their first name,
   // so the form cannot be used to send someone else a message.
   const first = clean_(d.first_name, 40).replace(/[<>:/\\&"']/g, '') || 'there';
@@ -174,7 +176,9 @@ function acknowledge_(d, email, link) {
     'Thank you for reaching out to Grid Indigo. We have received your requirement and will review it shortly.',
     ...(link
       ? [
-          'We have set up a private page for you. From there you can book a short discovery call and, if you like, build an indicative estimate first:\n' + link,
+          (repeat
+            ? 'You already have a private page with us, and everything you saved is still there. Here is your link again:\n'
+            : 'We have set up a private page for you. From there you can book a short discovery call and, if you like, build an indicative estimate first:\n') + link,
           'The page is private to you. If it is not used within 14 days, the link lapses; just reply and we will send a new one.',
         ]
       : ['If there is a potential fit, we will contact you to talk through the scope, priorities and next steps.']),
