@@ -71,9 +71,9 @@ function doPost(e) {
       lock.releaseLock();
     }
 
-    const link = hubLink_(d, email);
-    notifyGi_(d, email);
-    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, link);
+    const hub = hubLink_(d, email);
+    notifyGi_(d, email, hub);
+    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null);
 
     return reply_({ ok: true });
   } catch (err) {
@@ -100,19 +100,31 @@ function sheet_() {
 }
 
 // Internal alert to the GI team: always sent by Gmail (gridindigosystems@gmail.com), never from the client-facing address.
-function notifyGi_(d, email) {
+function notifyGi_(d, email, hub) {
   const who = [clean_(d.first_name, 100), clean_(d.last_name, 100)].join(' ').trim();
   const company = clean_(d.company, 200) || 'no company given';
-  const lines = FIELDS
+  const rows = FIELDS
     .filter(([k]) => k !== 'received' && k !== 'status' && clean_(d[k], 5000))
-    .map(([k, label]) => label + ': ' + clean_(d[k], 5000));
+    .map(([k, label]) => [label, clean_(d[k], 5000)]);
+  if (hub && hub.link) rows.push(['Private page (prospect)', hub.link]);
+  if (hub && hub.staff) rows.push(['Delivery Hub (GI)', hub.staff]);
+  if (!hub || !hub.link) rows.push(['Private page', 'Not created automatically (country without a rate card, or the Hub was unreachable). Create it in the Hub if there is a fit.']);
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const cell = 'border:1px solid #d9d9e3;padding:6px 10px;vertical-align:top;';
+  const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1c1c30">' +
+    '<p>A new enquiry came in from the website.</p>' +
+    '<table style="border-collapse:collapse;font-size:14px">' +
+    rows.map(([l, v]) => '<tr><td style="' + cell + 'font-weight:bold;background:#f4f4fa;white-space:nowrap">' + esc(l) + '</td><td style="' + cell + '">' +
+      (/^https:\/\//.test(v) ? '<a href="' + esc(v) + '">' + esc(v) + '</a>' : esc(v).replace(/\n/g, '<br>')) + '</td></tr>').join('') +
+    '</table><p>Reply to this email to answer the client directly. All enquiries are in the "Enquiries" tab of the GI Website Enquiries sheet.</p></div>';
   MailApp.sendEmail({
     to: GI_EMAIL,
     replyTo: email,
     name: 'GI Website',
     subject: 'New enquiry: ' + company + ' (' + who + ')',
-    body: 'A new enquiry came in from the website.\n\n' + lines.join('\n') +
-      '\n\nReply to this email to answer the client directly. All enquiries are in the "Enquiries" tab of the GI Website Enquiries sheet.',
+    body: 'A new enquiry came in from the website.\n\n' + rows.map(([l, v]) => l + '\t' + v).join('\n') +
+      '\n\nReply to this email to answer the client directly.',
+    htmlBody: html,
   });
 }
 
@@ -145,7 +157,8 @@ function hubLink_(d, email) {
       return null;
     }
     const out = JSON.parse(res.getContentText());
-    return out && typeof out.link === 'string' && /^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link) ? out.link : null;
+    if (!out || typeof out.link !== 'string' || !/^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link)) return null;
+    return { link: out.link, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
   } catch (err) {
     console.error('Hub intake failed: ' + err);
     return null;
