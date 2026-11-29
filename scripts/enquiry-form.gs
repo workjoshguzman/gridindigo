@@ -3,7 +3,7 @@
  *
  * What it does when someone submits "Discuss a Requirement" on the website:
  *   1. Saves the answers as a new row in the "Enquiries" tab of this Google Sheet.
- *   2. Emails GI (GI_EMAIL) with the full enquiry. Hitting Reply answers the client directly.
+ *   2. Emails GI (GI_EMAIL) with the full enquiry (internal only; answer the client with the Reply to client button).
  *   3. Sends the client a short automatic acknowledgement.
  *
  * Setup: see the steps in the GI chat, or the README note at the bottom of this file.
@@ -150,21 +150,33 @@ function notifyGi_(d, email, hub, prev) {
   if (hub && hub.staff) rows.push(['Delivery Hub (GI)', hub.staff]);
   if (!hub || !hub.link) rows.push(['Private page', 'Not created automatically (country without a rate card, or the Hub was unreachable). Create it in the Hub if there is a fit.']);
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Rule (founder, 29 Nov 2026): this table is for GI only. Answer the client in a clean email from hello@, CC hello@.
+  const enc = encodeURIComponent;
+  const replyUrl = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(email) + '&cc=' + enc(REPLY_TO) +
+    '&su=' + enc('Re: We received your enquiry – Grid Indigo');
+  const hubUrl = PropertiesService.getScriptProperties().getProperty('HUB_INTAKE_URL') || '';
+  const hubBase = (hubUrl.match(/^https:\/\/[^\/]+/) || [''])[0];
+  const createUrl = hubBase && !(hub && hub.link) && !(hub && hub.repeat)
+    ? hubBase + '/estimates/new?source=website&company=' + enc(clean_(d.company, 160)) + '&name=' + enc(who) + '&email=' + enc(email)
+    : '';
+  const btn = (href, label, bg) => '<a href="' + esc(href) + '" style="display:inline-block;margin:0 8px 8px 0;padding:9px 16px;border-radius:8px;background:' + bg + ';color:#ffffff;text-decoration:none;font-weight:bold">' + esc(label) + '</a>';
+  const buttons = '<p style="margin:0 0 6px">' + btn(replyUrl, 'Reply to client', '#4B20E6') +
+    (createUrl ? btn(createUrl, 'Create private page in the Hub', '#0f766e') : '') + '</p>' +
+    '<p style="margin:0 0 14px;font-size:12px;color:#6b6b80">Internal only: do not reply to or forward this email. Answer the client with “Reply to client” (from hello@, CC hello@).</p>';
   const cell = 'border:1px solid #d9d9e3;padding:6px 10px;vertical-align:top;';
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1c1c30">' +
-    '<p>A new enquiry came in from the website.</p>' +
+    '<p>A new enquiry came in from the website.</p>' + buttons +
     '<table style="border-collapse:collapse;font-size:14px">' +
     rows.map(([l, v, was]) => '<tr' + (was !== undefined || l === 'Repeat enquiry' ? ' style="background:#fff4c2"' : '') + '><td style="' + cell + 'font-weight:bold;white-space:nowrap' + (was !== undefined || l === 'Repeat enquiry' ? '' : ';background:#f4f4fa') + '">' + esc(l) + '</td><td style="' + cell + '">' +
       (/^https:\/\//.test(v) ? '<a href="' + esc(v) + '">' + esc(v) + '</a>' : esc(v).replace(/\n/g, '<br>')) +
       (was !== undefined ? '<div style="font-size:12px;color:#8a6d00;margin-top:4px">Was: ' + esc(was) + '</div>' : '') + '</td></tr>').join('') +
-    '</table><p>Reply to this email to answer the client directly. All enquiries are in the "Enquiries" tab of the GI Website Enquiries sheet.</p></div>';
+    '</table><p>All enquiries are in the "Enquiries" tab of the GI Website Enquiries sheet.</p></div>';
   MailApp.sendEmail({
     to: GI_EMAIL,
-    replyTo: email,
     name: 'GI Website',
     subject: (prev ? 'Repeat enquiry: ' : 'New enquiry: ') + company + ' (' + who + ')',
     body: 'A new enquiry came in from the website.\n\n' + rows.map(([l, v, was]) => l + '\t' + v + (was !== undefined ? '\t(was: ' + was + ')' : '')).join('\n') +
-      '\n\nReply to this email to answer the client directly.',
+      '\n\nInternal only. Answer the client in a new email to ' + email + ' from hello@gridindigo.com (CC hello@).',
     htmlBody: html,
   });
 }
