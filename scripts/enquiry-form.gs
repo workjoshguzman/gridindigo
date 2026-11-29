@@ -11,6 +11,8 @@
  */
 
 const GI_EMAIL = 'gridindigosystems@gmail.com';
+// Replies from clients go to the company address (forwards to GI_EMAIL), never a personal Gmail address.
+const REPLY_TO = 'hello@gridindigo.com';
 // Sender shown to clients. Needs the Resend API key saved in Project Settings > Script Properties as
 // RESEND_API_KEY (a key with sending access to gridindigo.com). Without it, emails go out from Gmail instead.
 const FROM_ADDRESS = 'enquiry@gridindigo.com';
@@ -186,7 +188,7 @@ function acknowledge_(d, email, link, repeat) {
   ];
   sendMail_({
     to: email,
-    replyTo: GI_EMAIL,
+    replyTo: REPLY_TO,
     name: 'Grid Indigo',
     subject: 'We received your enquiry \u2013 Grid Indigo',
     body: paragraphs.join('\n\n') + '\n\n--\n' + FOOTER_LINE + '\n\n' + AUTO_NOTE + '\n\n' + CONFIDENTIALITY_NOTICE + '\n\n' + PRIVACY_NOTICE,
