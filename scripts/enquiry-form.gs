@@ -161,8 +161,9 @@ function hubLink_(d, email) {
       return null;
     }
     const out = JSON.parse(res.getContentText());
-    if (!out || typeof out.link !== 'string' || !/^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link)) return null;
-    return { link: out.link, repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
+    if (!out || out.ok !== true) return null;
+    const okLink = typeof out.link === 'string' && /^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link);
+    return { link: okLink ? out.link : null, repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
   } catch (err) {
     console.error('Hub intake failed: ' + err);
     return null;
