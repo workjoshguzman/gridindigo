@@ -144,7 +144,7 @@ function notifyGi_(d, email, hub, prev) {
       (Object.keys(changed).length ? Object.keys(changed).length + ' answer(s) changed.' : 'No answers changed.') +
       ' Both submissions are kept in the Enquiries sheet. The Hub record (company, country, currency) is not changed automatically: update it after the call if needed.']);
   }
-  if (hub && hub.conflict) rows.unshift(['⚠ Email already used', 'This email belongs to an open prospect for "' + hub.conflict.company + '", but this enquiry says "' + clean_(d.company, 160) + '". No link was sent and nothing changed. The client was asked by email to confirm (1 same company: rename, 2 different company: separate page, 3 not them). Act only after they reply.']);
+  if (hub && hub.conflict) rows.unshift(['⚠ Email already used', 'This email belongs to an open prospect for "' + hub.conflict.company + '", but this enquiry says "' + clean_(d.company, 160) + '". No link was sent and nothing changed. The client was asked by email to confirm (1 same company: rename it in the Hub; 2 different company: they enquire again with that company’s work email, one email = one company; 3 not them: do nothing). Act only after they reply.']);
   if (hub && hub.repeat) rows.push(['Hub', 'Same email as an open prospect: same page, their link was sent again. No new record.']);
   if (hub && hub.personal) rows.push(['Personal email', 'Not a company email: verify the company on the call.']);
   if (hub && hub.link) rows.push(['Private page (prospect)', hub.link]);
@@ -157,7 +157,7 @@ function notifyGi_(d, email, hub, prev) {
     '&su=' + enc('Re: We received your enquiry – Grid Indigo');
   const hubUrl = PropertiesService.getScriptProperties().getProperty('HUB_INTAKE_URL') || '';
   const hubBase = (hubUrl.match(/^https:\/\/[^\/]+/) || [''])[0];
-  const createUrl = hubBase && !(hub && hub.link) && !(hub && hub.repeat) || (hubBase && hub && hub.conflict)
+  const createUrl = hubBase && !(hub && hub.link) && !(hub && hub.repeat) && !(hub && hub.conflict)
     ? hubBase + '/estimates/new?source=website&company=' + enc(clean_(d.company, 160)) + '&name=' + enc(who) + '&email=' + enc(email)
     : '';
   const btn = (href, label, bg) => '<a href="' + esc(href) + '" style="display:inline-block;margin:0 8px 8px 0;padding:9px 16px;border-radius:8px;background:' + bg + ';color:#ffffff;text-decoration:none;font-weight:bold">' + esc(label) + '</a>';
@@ -242,7 +242,7 @@ function acknowledge_(d, email, link, repeat, review, check) {
       ? [
           // Same email, different company (29 Nov 2026). Sent only to the email owner; names no other company; changes nothing until they confirm.
           'This email address is already linked to an earlier enquiry with us. To protect your information, we have not linked this new enquiry or changed anything yet.',
-          'Please reply to this email to let us know which applies:\n1. It is the same company: please update its name to the one in this enquiry.\n2. It is a different company: please set up a separate page for it.\n3. I did not send this enquiry.',
+          'Please reply to this email to let us know which applies:\n1. It is the same company: please update its name to the one in this enquiry.\n2. It is a different company: I will send a new enquiry using my work email at that company (each company needs its own email).\n3. I did not send this enquiry.',
           'Once you confirm, we will send your private page link within 1 business day.',
         ]
       : [review
