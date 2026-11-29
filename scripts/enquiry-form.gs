@@ -67,15 +67,17 @@ function doPost(e) {
 
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
+    let prev = null;
     try {
+      prev = previousEnquiry_(email);
       sheet_().appendRow(FIELDS.map(([k]) => (k === 'received' ? d.received : cell_(d[k]))));
     } finally {
       lock.releaseLock();
     }
 
     const hub = hubLink_(d, email);
-    notifyGi_(d, email, hub);
-    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null, hub ? hub.repeat : false);
+    notifyGi_(d, email, hub, prev);
+    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null, hub ? hub.repeat : false, hub ? hub.review : false);
 
     return reply_({ ok: true });
   } catch (err) {
@@ -102,13 +104,47 @@ function sheet_() {
 }
 
 // Internal alert to the GI team: always sent by Gmail (gridindigosystems@gmail.com), never from the client-facing address.
-function notifyGi_(d, email, hub) {
+/** The latest earlier enquiry with the same email (from the sheet), as { key: value }, or null. */
+function previousEnquiry_(email) {
+  const sh = sheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return null;
+  const col = FIELDS.findIndex(([k]) => k === 'email') + 1;
+  const emails = sh.getRange(2, col, last - 1, 1).getValues();
+  for (let i = emails.length - 1; i >= 0; i--) {
+    if (String(emails[i][0]).trim().toLowerCase() === email.toLowerCase()) {
+      const row = sh.getRange(i + 2, 1, 1, FIELDS.length).getValues()[0];
+      const out = {};
+      FIELDS.forEach(([k], j) => { out[k] = row[j]; });
+      return out;
+    }
+  }
+  return null;
+}
+
+function notifyGi_(d, email, hub, prev) {
   const who = [clean_(d.first_name, 100), clean_(d.last_name, 100)].join(' ').trim();
   const company = clean_(d.company, 200) || 'no company given';
+  // Repeat enquiry: compare with the previous submission from the same email and highlight what changed.
+  const changed = {};
+  if (prev) {
+    FIELDS.forEach(([k]) => {
+      if (k === 'received' || k === 'status') return;
+      const before = clean_(String(prev[k] == null ? '' : prev[k]), 5000);
+      const now = clean_(d[k], 5000);
+      if (before !== now) changed[k] = before || '(blank)';
+    });
+  }
   const rows = FIELDS
-    .filter(([k]) => k !== 'received' && k !== 'status' && clean_(d[k], 5000))
-    .map(([k, label]) => [label, clean_(d[k], 5000)]);
-  if (hub && hub.repeat) rows.push(['Repeat enquiry', 'Same email as an open prospect: same page, their link was sent again. No new record.']);
+    .filter(([k]) => k !== 'received' && k !== 'status' && (clean_(d[k], 5000) || changed[k]))
+    .map(([k, label]) => [label, clean_(d[k], 5000) || '(blank)', changed[k]]);
+  if (prev) {
+    const when = prev.received instanceof Date ? Utilities.formatDate(prev.received, 'Asia/Manila', 'd MMM yyyy, HH:mm') : 'earlier';
+    rows.unshift(['Repeat enquiry', 'This email already sent an enquiry (' + when + ', Manila). Changed answers are highlighted; the old value is shown underneath. ' +
+      (Object.keys(changed).length ? Object.keys(changed).length + ' answer(s) changed.' : 'No answers changed.') +
+      ' Both submissions are kept in the Enquiries sheet. The Hub record (company, country, currency) is not changed automatically: update it after the call if needed.']);
+  }
+  if (hub && hub.repeat) rows.push(['Hub', 'Same email as an open prospect: same page, their link was sent again. No new record.']);
   if (hub && hub.personal) rows.push(['Personal email', 'Not a company email: verify the company on the call.']);
   if (hub && hub.link) rows.push(['Private page (prospect)', hub.link]);
   if (hub && hub.staff) rows.push(['Delivery Hub (GI)', hub.staff]);
@@ -118,15 +154,16 @@ function notifyGi_(d, email, hub) {
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1c1c30">' +
     '<p>A new enquiry came in from the website.</p>' +
     '<table style="border-collapse:collapse;font-size:14px">' +
-    rows.map(([l, v]) => '<tr><td style="' + cell + 'font-weight:bold;background:#f4f4fa;white-space:nowrap">' + esc(l) + '</td><td style="' + cell + '">' +
-      (/^https:\/\//.test(v) ? '<a href="' + esc(v) + '">' + esc(v) + '</a>' : esc(v).replace(/\n/g, '<br>')) + '</td></tr>').join('') +
+    rows.map(([l, v, was]) => '<tr' + (was !== undefined || l === 'Repeat enquiry' ? ' style="background:#fff4c2"' : '') + '><td style="' + cell + 'font-weight:bold;white-space:nowrap' + (was !== undefined || l === 'Repeat enquiry' ? '' : ';background:#f4f4fa') + '">' + esc(l) + '</td><td style="' + cell + '">' +
+      (/^https:\/\//.test(v) ? '<a href="' + esc(v) + '">' + esc(v) + '</a>' : esc(v).replace(/\n/g, '<br>')) +
+      (was !== undefined ? '<div style="font-size:12px;color:#8a6d00;margin-top:4px">Was: ' + esc(was) + '</div>' : '') + '</td></tr>').join('') +
     '</table><p>Reply to this email to answer the client directly. All enquiries are in the "Enquiries" tab of the GI Website Enquiries sheet.</p></div>';
   MailApp.sendEmail({
     to: GI_EMAIL,
     replyTo: email,
     name: 'GI Website',
-    subject: 'New enquiry: ' + company + ' (' + who + ')',
-    body: 'A new enquiry came in from the website.\n\n' + rows.map(([l, v]) => l + '\t' + v).join('\n') +
+    subject: (prev ? 'Repeat enquiry: ' : 'New enquiry: ') + company + ' (' + who + ')',
+    body: 'A new enquiry came in from the website.\n\n' + rows.map(([l, v, was]) => l + '\t' + v + (was !== undefined ? '\t(was: ' + was + ')' : '')).join('\n') +
       '\n\nReply to this email to answer the client directly.',
     htmlBody: html,
   });
@@ -163,14 +200,14 @@ function hubLink_(d, email) {
     const out = JSON.parse(res.getContentText());
     if (!out || out.ok !== true) return null;
     const okLink = typeof out.link === 'string' && /^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link);
-    return { link: okLink ? out.link : null, repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
+    return { link: okLink ? out.link : null, review: out.reason === 'review', repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
   } catch (err) {
     console.error('Hub intake failed: ' + err);
     return null;
   }
 }
 
-function acknowledge_(d, email, link, repeat) {
+function acknowledge_(d, email, link, repeat, review) {
   // Fixed wording on purpose: nothing the visitor typed is repeated except their first name,
   // so the form cannot be used to send someone else a message.
   const first = clean_(d.first_name, 40).replace(/[<>:/\\&"']/g, '') || 'there';
@@ -184,7 +221,9 @@ function acknowledge_(d, email, link, repeat) {
             : 'We have set up a private page for you. From there you can book a short discovery call and, if you like, build an indicative estimate first:\n') + link,
           'The page is private to you. If it is not used within 14 days, the link lapses; just reply and we will send a new one.',
         ]
-      : ['If there is a potential fit, we will contact you to talk through the scope, priorities and next steps.']),
+      : [review
+          ? "We don't have standard pricing for your country yet, so our team will review your enquiry personally. If there is a potential fit, we will reply within 2 business days with next steps and your private page."
+          : 'If there is a potential fit, we will contact you to talk through the scope, priorities and next steps.']),
     'Kind regards,\nGrid Indigo',
   ];
   sendMail_({
