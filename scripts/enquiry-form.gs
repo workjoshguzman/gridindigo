@@ -176,7 +176,7 @@ function notifyGi_(d, email, hub, prev) {
   MailApp.sendEmail({
     to: GI_EMAIL,
     name: 'GI Website',
-    subject: (prev ? 'Repeat enquiry: ' : 'New enquiry: ') + company + ' (' + who + ')',
+    subject: (hub && hub.conflict ? 'CHECK enquiry (email already used): ' : prev ? 'Repeat enquiry: ' : 'New enquiry: ') + company + ' (' + who + ')',
     body: 'A new enquiry came in from the website.\n\n' + rows.map(([l, v, was]) => l + '\t' + v + (was !== undefined ? '\t(was: ' + was + ')' : '')).join('\n') +
       '\n\nInternal only. Answer the client in a new email to ' + email + ' from hello@gridindigo.com (CC hello@).',
     htmlBody: html,
