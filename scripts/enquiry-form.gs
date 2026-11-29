@@ -144,11 +144,12 @@ function notifyGi_(d, email, hub, prev) {
       (Object.keys(changed).length ? Object.keys(changed).length + ' answer(s) changed.' : 'No answers changed.') +
       ' Both submissions are kept in the Enquiries sheet. The Hub record (company, country, currency) is not changed automatically: update it after the call if needed.']);
   }
+  if (hub && hub.conflict) rows.unshift(['⚠ Email already used', 'This email belongs to an open prospect for "' + hub.conflict.company + '", but this enquiry says "' + clean_(d.company, 160) + '". No link was sent. If it is the same client, update the Hub record and send their link; if it is a different company, create a separate private page.']);
   if (hub && hub.repeat) rows.push(['Hub', 'Same email as an open prospect: same page, their link was sent again. No new record.']);
   if (hub && hub.personal) rows.push(['Personal email', 'Not a company email: verify the company on the call.']);
   if (hub && hub.link) rows.push(['Private page (prospect)', hub.link]);
   if (hub && hub.staff) rows.push(['Delivery Hub (GI)', hub.staff]);
-  if (!hub || !hub.link) rows.push(['Private page', 'Not created automatically (country without a rate card, or the Hub was unreachable). Create it in the Hub if there is a fit.']);
+  if ((!hub || !hub.link) && !(hub && hub.conflict)) rows.push(['Private page', 'Not created automatically (country without a rate card, or the Hub was unreachable). Create it in the Hub if there is a fit.']);
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Rule (founder, 29 Nov 2026): this table is for GI only. Answer the client in a clean email from hello@, CC hello@.
   const enc = encodeURIComponent;
@@ -156,18 +157,19 @@ function notifyGi_(d, email, hub, prev) {
     '&su=' + enc('Re: We received your enquiry – Grid Indigo');
   const hubUrl = PropertiesService.getScriptProperties().getProperty('HUB_INTAKE_URL') || '';
   const hubBase = (hubUrl.match(/^https:\/\/[^\/]+/) || [''])[0];
-  const createUrl = hubBase && !(hub && hub.link) && !(hub && hub.repeat)
+  const createUrl = hubBase && !(hub && hub.link) && !(hub && hub.repeat) || (hubBase && hub && hub.conflict)
     ? hubBase + '/estimates/new?source=website&company=' + enc(clean_(d.company, 160)) + '&name=' + enc(who) + '&email=' + enc(email)
     : '';
   const btn = (href, label, bg) => '<a href="' + esc(href) + '" style="display:inline-block;margin:0 8px 8px 0;padding:9px 16px;border-radius:8px;background:' + bg + ';color:#ffffff;text-decoration:none;font-weight:bold">' + esc(label) + '</a>';
   const buttons = '<p style="margin:0 0 6px">' + btn(replyUrl, 'Reply to client', '#4B20E6') +
+    (hub && hub.conflict && hub.conflict.staff ? btn(hub.conflict.staff, 'Open ' + hub.conflict.company + ' in the Hub', '#b45309') : '') +
     (createUrl ? btn(createUrl, 'Create private page in the Hub', '#0f766e') : '') + '</p>' +
     '<p style="margin:0 0 14px;font-size:12px;color:#6b6b80">Internal only: do not reply to or forward this email. Answer the client with “Reply to client” (from hello@, CC hello@).</p>';
   const cell = 'border:1px solid #d9d9e3;padding:6px 10px;vertical-align:top;';
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1c1c30">' +
     '<p>A new enquiry came in from the website.</p>' + buttons +
     '<table style="border-collapse:collapse;font-size:14px">' +
-    rows.map(([l, v, was]) => '<tr' + (was !== undefined || l === 'Repeat enquiry' ? ' style="background:#fff4c2"' : '') + '><td style="' + cell + 'font-weight:bold;white-space:nowrap' + (was !== undefined || l === 'Repeat enquiry' ? '' : ';background:#f4f4fa') + '">' + esc(l) + '</td><td style="' + cell + '">' +
+    rows.map(([l, v, was]) => '<tr' + (was !== undefined || l === 'Repeat enquiry' || l.indexOf('⚠') === 0 ? ' style="background:#fff4c2"' : '') + '><td style="' + cell + 'font-weight:bold;white-space:nowrap' + (was !== undefined || l === 'Repeat enquiry' || l.indexOf('⚠') === 0 ? '' : ';background:#f4f4fa') + '">' + esc(l) + '</td><td style="' + cell + '">' +
       (/^https:\/\//.test(v) ? '<a href="' + esc(v) + '">' + esc(v) + '</a>' : esc(v).replace(/\n/g, '<br>')) +
       (was !== undefined ? '<div style="font-size:12px;color:#8a6d00;margin-top:4px">Was: ' + esc(was) + '</div>' : '') + '</td></tr>').join('') +
     '</table><p>All enquiries are in the "Enquiries" tab of the GI Website Enquiries sheet.</p></div>';
@@ -212,7 +214,10 @@ function hubLink_(d, email) {
     const out = JSON.parse(res.getContentText());
     if (!out || out.ok !== true) return null;
     const okLink = typeof out.link === 'string' && /^https:\/\/[^\s]+\/estimate\/[a-f0-9]{64}$/.test(out.link);
-    return { link: okLink ? out.link : null, review: out.reason === 'review', repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
+    const conflict = out.conflict && typeof out.conflict === 'object'
+      ? { company: String(out.conflict.company || '').slice(0, 160), staff: typeof out.conflict.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.conflict.staff) ? out.conflict.staff : null }
+      : null;
+    return { conflict: conflict, link: okLink ? out.link : null, review: out.reason === 'review', repeat: out.repeat === true, personal: out.personal_email === true, staff: typeof out.staff === 'string' && /^https:\/\/[^\s]+\/estimates\/[0-9a-f-]{36}$/.test(out.staff) ? out.staff : null };
   } catch (err) {
     console.error('Hub intake failed: ' + err);
     return null;
