@@ -77,7 +77,7 @@ function doPost(e) {
 
     const hub = hubLink_(d, email);
     notifyGi_(d, email, hub, prev);
-    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null, hub ? hub.repeat : false, hub ? hub.review : false);
+    if (MailApp.getRemainingDailyQuota() > 5) acknowledge_(d, email, hub ? hub.link : null, hub ? hub.repeat : false, hub ? hub.review : false, Boolean(hub && hub.conflict));
 
     return reply_({ ok: true });
   } catch (err) {
@@ -144,7 +144,7 @@ function notifyGi_(d, email, hub, prev) {
       (Object.keys(changed).length ? Object.keys(changed).length + ' answer(s) changed.' : 'No answers changed.') +
       ' Both submissions are kept in the Enquiries sheet. The Hub record (company, country, currency) is not changed automatically: update it after the call if needed.']);
   }
-  if (hub && hub.conflict) rows.unshift(['⚠ Email already used', 'This email belongs to an open prospect for "' + hub.conflict.company + '", but this enquiry says "' + clean_(d.company, 160) + '". No link was sent. If it is the same client, update the Hub record and send their link; if it is a different company, create a separate private page.']);
+  if (hub && hub.conflict) rows.unshift(['⚠ Email already used', 'This email belongs to an open prospect for "' + hub.conflict.company + '", but this enquiry says "' + clean_(d.company, 160) + '". No link was sent and nothing changed. The client was asked by email to confirm (1 same company: rename, 2 different company: separate page, 3 not them). Act only after they reply.']);
   if (hub && hub.repeat) rows.push(['Hub', 'Same email as an open prospect: same page, their link was sent again. No new record.']);
   if (hub && hub.personal) rows.push(['Personal email', 'Not a company email: verify the company on the call.']);
   if (hub && hub.link) rows.push(['Private page (prospect)', hub.link]);
@@ -224,7 +224,7 @@ function hubLink_(d, email) {
   }
 }
 
-function acknowledge_(d, email, link, repeat, review) {
+function acknowledge_(d, email, link, repeat, review, check) {
   // Fixed wording on purpose: nothing the visitor typed is repeated except their first name,
   // so the form cannot be used to send someone else a message.
   const first = clean_(d.first_name, 40).replace(/[<>:/\\&"']/g, '') || 'there';
@@ -238,6 +238,13 @@ function acknowledge_(d, email, link, repeat, review) {
             : 'We have set up a private page for you. From there you can book a short discovery call and, if you like, build an indicative estimate first:\n') + link,
           'The page is private to you. If it is not used within 14 days, the link lapses; just reply and we will send a new one.',
         ]
+      : check
+      ? [
+          // Same email, different company (29 Nov 2026). Sent only to the email owner; names no other company; changes nothing until they confirm.
+          'This email address is already linked to an earlier enquiry with us. To protect your information, we have not linked this new enquiry or changed anything yet.',
+          'Please reply to this email to let us know which applies:\n1. It is the same company: please update its name to the one in this enquiry.\n2. It is a different company: please set up a separate page for it.\n3. I did not send this enquiry.',
+          'Once you confirm, we will send your private page link within 1 business day.',
+        ]
       : [review
           ? "We don't have standard pricing for your country yet, so our team will review your enquiry personally. If there is a potential fit, we will reply within 2 business days with next steps and your private page."
           : 'If there is a potential fit, we will contact you to talk through the scope, priorities and next steps.']),
@@ -248,7 +255,7 @@ function acknowledge_(d, email, link, repeat, review) {
     replyTo: REPLY_TO,
     name: 'Grid Indigo',
     // A repeat gets its own subject so Gmail does not fold the (identical) link paragraph into "•••".
-    subject: link && repeat ? 'Your private Grid Indigo page link' : 'We received your enquiry \u2013 Grid Indigo',
+    subject: check ? 'Please confirm your enquiry \u2013 Grid Indigo' : link && repeat ? 'Your private Grid Indigo page link' : 'We received your enquiry \u2013 Grid Indigo',
     body: paragraphs.join('\n\n') + '\n\n--\n' + FOOTER_LINE + '\n\n' + AUTO_NOTE + '\n\n' + CONFIDENTIALITY_NOTICE + '\n\n' + PRIVACY_NOTICE,
     htmlBody: emailHtml_(paragraphs),
     withLogo: true,
