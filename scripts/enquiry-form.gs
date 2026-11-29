@@ -242,7 +242,8 @@ function acknowledge_(d, email, link, repeat, review) {
     to: email,
     replyTo: REPLY_TO,
     name: 'Grid Indigo',
-    subject: 'We received your enquiry \u2013 Grid Indigo',
+    // A repeat gets its own subject so Gmail does not fold the (identical) link paragraph into "•••".
+    subject: link && repeat ? 'Your private Grid Indigo page link' : 'We received your enquiry \u2013 Grid Indigo',
     body: paragraphs.join('\n\n') + '\n\n--\n' + FOOTER_LINE + '\n\n' + AUTO_NOTE + '\n\n' + CONFIDENTIALITY_NOTICE + '\n\n' + PRIVACY_NOTICE,
     htmlBody: emailHtml_(paragraphs),
     withLogo: true,
