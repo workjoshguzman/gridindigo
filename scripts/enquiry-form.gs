@@ -40,6 +40,7 @@ const FIELDS = [
   ['details', 'Details'],
   ['source', 'Heard about us'],
   ['status', 'Status'],
+  ['country_other', 'Country (if Other)'], // added 30 Nov 2026: last column so older rows keep their place
 ];
 
 const MAX_PER_EMAIL_PER_HOUR = 3; // stops someone using the form to flood one inbox
@@ -100,6 +101,12 @@ function sheet_() {
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, FIELDS.length).setFontWeight('bold').setBackground('#e8e3f3');
   }
+  // Columns added later (e.g. "Country (if Other)") get their header once.
+  if (sh.getLastColumn() < FIELDS.length) {
+    sh.getRange(1, sh.getLastColumn() + 1, 1, FIELDS.length - sh.getLastColumn())
+      .setValues([FIELDS.slice(sh.getLastColumn()).map(([, label]) => label)])
+      .setFontWeight('bold').setBackground('#e8e3f3');
+  }
   return sh;
 }
 
@@ -135,7 +142,9 @@ function notifyGi_(d, email, hub, prev) {
       if (before !== now) changed[k] = before || '(blank)';
     });
   }
-  const rows = FIELDS
+  const ordered = FIELDS.filter(([k]) => k !== 'country_other');
+  ordered.splice(ordered.findIndex(([k]) => k === 'country') + 1, 0, FIELDS.find(([k]) => k === 'country_other'));
+  const rows = ordered
     .filter(([k]) => k !== 'received' && k !== 'status' && (clean_(d[k], 5000) || changed[k]))
     .map(([k, label]) => [label, clean_(d[k], 5000) || '(blank)', changed[k]]);
   if (prev) {
